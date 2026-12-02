@@ -379,7 +379,6 @@ $('notif').onclick = async () => {
     setBtn('Alerts error: ' + String(e && e.message).slice(0, 40), false);
   } finally {
     b.classList.remove('busy');
-    alert('Alerts v5. Permission: ' + Notification.permission + '. Button: ' + b.textContent);
   }
 };
 
