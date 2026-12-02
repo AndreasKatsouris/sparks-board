@@ -332,8 +332,8 @@ async function enableNotif() {
   let step = 'permission';
   try {
     const perm = await withTimeout(Notification.requestPermission(), 20000, 'permission');
-    if (perm === 'denied') return paintNotif();
-    if (perm !== 'granted') { setBtn('No prompt: allow in site settings', false); return; }
+    if (Notification.permission === 'denied') return paintNotif();
+    if (perm !== 'granted') { setBtn('Chrome blocked the prompt (' + perm + '): allow in site settings', false); return; }
     step = 'service worker';
     const reg = await withTimeout(navigator.serviceWorker.register('sw.js'), 10000, step);
     await withTimeout(navigator.serviceWorker.ready, 10000, step);
@@ -377,7 +377,7 @@ $('notif').onclick = async () => {
     setBtn('Alerts error: ' + String(e && e.message).slice(0, 40), false);
   } finally {
     b.classList.remove('busy');
-    alert('Alerts v3. Permission: ' + Notification.permission + '. Button: ' + b.textContent);
+    alert('Alerts v4. Permission: ' + Notification.permission + '. Button: ' + b.textContent);
   }
 };
 
