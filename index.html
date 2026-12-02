@@ -307,32 +307,52 @@ async function currentSub() {
   return reg ? await reg.pushManager.getSubscription() : null;
 }
 
+const withTimeout = (p, ms, step) => Promise.race([p, new Promise((_, rj) => setTimeout(() => rj(new Error(step + ' timed out')), ms))]);
+const setBtn = (t, on) => { const b = $('notif'); b.textContent = t; b.classList.toggle('on', !!on); };
+
+// A browser subscription with no row in Firebase delivers nothing, so "on" means both exist.
+async function rowSaved(sub) {
+  const s = await token();
+  if (!s) return false;
+  const r = await fetch(`${DB}/users/${s.uid}/kanban/pushSubs/${await subKey(sub.endpoint)}.json?auth=${s.tok}`);
+  return r.ok && (await r.json()) !== null;
+}
+
 async function paintNotif() {
   const b = $('notif');
   if (!pushOk) { b.classList.add('hide'); return; }
   b.classList.remove('hide');
-  if (Notification.permission === 'denied') {
-    b.textContent = 'Alerts blocked'; b.classList.remove('on'); return;
-  }
+  if (Notification.permission === 'denied') { setBtn('Alerts blocked', false); return; }
   const s = await currentSub();
-  b.classList.toggle('on', !!s);
-  b.textContent = s ? 'Alerts on' : 'Alerts off';
+  const on = !!s && (await rowSaved(s));
+  setBtn(on ? 'Alerts on' : 'Alerts off', on);
 }
 
 async function enableNotif() {
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return paintNotif();
-  const reg = await navigator.serviceWorker.register('sw.js');
-  await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(VAPID) });
-  const s = await token();
-  if (!s) return paintNotif();
-  const j = sub.toJSON();
-  await fetch(`${DB}/users/${s.uid}/kanban/pushSubs/${await subKey(sub.endpoint)}.json?auth=${s.tok}`, {
-    method: 'PUT',
-    body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, ua: navigator.userAgent.slice(0, 120), added: new Date().toISOString() }),
-  });
-  await paintNotif();
+  let step = 'permission';
+  try {
+    const perm = await withTimeout(Notification.requestPermission(), 20000, 'permission');
+    if (perm === 'denied') return paintNotif();
+    if (perm !== 'granted') { setBtn('No prompt: allow in site settings', false); return; }
+    step = 'service worker';
+    const reg = await withTimeout(navigator.serviceWorker.register('sw.js'), 10000, step);
+    await withTimeout(navigator.serviceWorker.ready, 10000, step);
+    step = 'subscribe';
+    const sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(VAPID) }), 15000, step);
+    step = 'sign in';
+    const s = await token();
+    if (!s) { setBtn('Sign in again, then retry', false); return; }
+    step = 'save';
+    const j = sub.toJSON();
+    const r = await withTimeout(fetch(`${DB}/users/${s.uid}/kanban/pushSubs/${await subKey(sub.endpoint)}.json?auth=${s.tok}`, {
+      method: 'PUT',
+      body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, ua: navigator.userAgent.slice(0, 120), added: new Date().toISOString() }),
+    }), 10000, step);
+    if (!r.ok) throw new Error('save HTTP ' + r.status);
+    await paintNotif();
+  } catch (e) {
+    setBtn('Alerts failed at ' + step, false);
+  }
 }
 
 async function disableNotif() {
@@ -349,9 +369,10 @@ async function disableNotif() {
 $('notif').onclick = async () => {
   const b = $('notif');
   b.classList.add('busy');
-  try { (await currentSub()) ? await disableNotif() : await enableNotif(); }
-  catch (e) { b.textContent = 'Alerts failed'; }
-  finally { b.classList.remove('busy'); }
+  try {
+    const sub = await currentSub();
+    (sub && (await rowSaved(sub))) ? await disableNotif() : await enableNotif();
+  } finally { b.classList.remove('busy'); }
 };
 
 // Keep the service worker current on every load, but only for a device that already opted
