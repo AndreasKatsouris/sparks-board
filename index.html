@@ -368,11 +368,17 @@ async function disableNotif() {
 
 $('notif').onclick = async () => {
   const b = $('notif');
+  setBtn('Working...', false);
   b.classList.add('busy');
   try {
     const sub = await currentSub();
     (sub && (await rowSaved(sub))) ? await disableNotif() : await enableNotif();
-  } finally { b.classList.remove('busy'); }
+  } catch (e) {
+    setBtn('Alerts error: ' + String(e && e.message).slice(0, 40), false);
+  } finally {
+    b.classList.remove('busy');
+    alert('Alerts v3. Permission: ' + Notification.permission + '. Button: ' + b.textContent);
+  }
 };
 
 // Keep the service worker current on every load, but only for a device that already opted
