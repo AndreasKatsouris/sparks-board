@@ -328,10 +328,10 @@ async function paintNotif() {
   setBtn(on ? 'Alerts on' : 'Alerts off', on);
 }
 
-async function enableNotif() {
+async function enableNotif(permP) {
   let step = 'permission';
   try {
-    const perm = await withTimeout(Notification.requestPermission(), 20000, 'permission');
+    const perm = await withTimeout(permP || Promise.resolve(Notification.permission), 20000, 'permission');
     if (Notification.permission === 'denied') return paintNotif();
     if (perm !== 'granted') { setBtn('Chrome blocked the prompt (' + perm + '): allow in site settings', false); return; }
     step = 'service worker';
@@ -368,16 +368,17 @@ async function disableNotif() {
 
 $('notif').onclick = async () => {
   const b = $('notif');
+  const permP = Notification.permission === 'default' ? Notification.requestPermission() : null;
   setBtn('Working...', false);
   b.classList.add('busy');
   try {
     const sub = await currentSub();
-    (sub && (await rowSaved(sub))) ? await disableNotif() : await enableNotif();
+    (sub && (await rowSaved(sub))) ? await disableNotif() : await enableNotif(permP);
   } catch (e) {
     setBtn('Alerts error: ' + String(e && e.message).slice(0, 40), false);
   } finally {
     b.classList.remove('busy');
-    alert('Alerts v4. Permission: ' + Notification.permission + '. Button: ' + b.textContent);
+    alert('Alerts v5. Permission: ' + Notification.permission + '. Button: ' + b.textContent);
   }
 };
 
